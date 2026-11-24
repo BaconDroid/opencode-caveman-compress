@@ -23,6 +23,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY caveman_compress_mlm.py .
 COPY caveman_compress_nlp.py .
 COPY language_catalog.py .
+COPY input_limits.py .
 COPY server.py .
 COPY mcp_server.py .
 COPY download_models.py .

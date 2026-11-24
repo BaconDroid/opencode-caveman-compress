@@ -13,12 +13,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from caveman_compress_mlm import compress_text, detect_language, SUPPORTED_LANGUAGES, InputTooLongError
 from caveman_compress_nlp import compress_text as compress_text_nlp
+from input_limits import MAX_INPUT_LENGTH
 
 # MCP Protocol Constants
 MCP_VERSION = "2024-11-05"
 
-# Input constraints
-MAX_INPUT_LENGTH = 4096
 MAX_LINE_LENGTH = 64 * 1024  # bytes per stdin line (JSON-RPC message)
 PRESETS = ("lite", "full", "ultra")
 MODES = ("sentence", "text")

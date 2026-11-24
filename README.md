@@ -96,6 +96,13 @@ Presets are dynamically calibrated from NLP compression ratio. The NLP compresso
 | `mode` | string | `sentence` | Compression mode: `sentence`, `text` |
 | `method` | string | `mlm` | Compression method: `mlm`, `nlp` |
 
+`text` is capped at `MAX_INPUT_LENGTH` characters, 4096 by default. The limit is
+enforced at the transport boundary: `POST /compress` answers `413` and the MCP
+tool answers with an `invalid_params` error, both before any inference runs.
+Raise it with the `MAX_INPUT_LENGTH` environment variable if you need longer
+inputs - the HTTP layer, the MCP layer and the backend read the same value, so
+raising it in one place is enough.
+
 ### Method
 
 - `mlm` (default): Uses MLM for active languages (the ones listed in
@@ -252,6 +259,7 @@ variables. The only runtime environment variable is `PORT`.
 | `CUSTOM_MLM_MODELS` | (empty) | JSON mapping of custom language codes to `{"model": ..., "spacy": ...}` (build argument) |
 | `LANGUAGE_MANIFEST_PATH` | `/app/models/languages.json` | Location of the baked-in language manifest (local-dev override) |
 | `PORT` | `3000` | HTTP server port (honored by the gunicorn bind and the health check) |
+| `MAX_INPUT_LENGTH` | `4096` | Maximum accepted input length in characters, shared by the HTTP API, the MCP server and the MLM backend |
 
 ## API Endpoints
 
@@ -262,4 +270,6 @@ variables. The only runtime environment variable is `PORT`.
 
 ## License
 
-Same as upstream [wilpel/caveman-compression](https://github.com/wilpel/caveman-compression).
+MIT - see [LICENSE](LICENSE). Same as upstream
+[wilpel/caveman-compression](https://github.com/wilpel/caveman-compression),
+whose copyright notice is retained in the file.

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from caveman_compress_nlp import ModelUnavailableError
 from language_catalog import MLM_LANGUAGE_CATALOGUE, load_active_languages
+from input_limits import MAX_INPUT_LENGTH
 
 try:
     import torch
@@ -33,8 +34,7 @@ _nlp_models = {}
 _fasttext_model = None
 
 # Core input bound: reject oversized inputs with a clear error instead of
-# silently truncating. Aligned with the HTTP/MCP MAX_INPUT_LENGTH.
-MAX_INPUT_LENGTH = 4096
+# silently truncating. Shared with the HTTP and MCP layers via input_limits.
 # Maximum token sequence accepted for a single MLM inference pass.
 MAX_SEQ_LENGTH = 512
 

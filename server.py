@@ -15,14 +15,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from caveman_compress_mlm import compress_text, detect_language, SUPPORTED_LANGUAGES, InputTooLongError
 from caveman_compress_nlp import compress_text as compress_text_nlp
+from input_limits import MAX_INPUT_LENGTH
 
 app = Flask(__name__)
 
 # Languages with MLM models available (derived from SUPPORTED_LANGUAGES)
 MLM_LANGUAGES = set(SUPPORTED_LANGUAGES.keys())
-
-# Input constraints
-MAX_INPUT_LENGTH = 4096  # characters
 
 # Transport-boundary limit (bytes). Generous headroom over the semantic
 # MAX_INPUT_LENGTH so the character-level check below remains the precise
