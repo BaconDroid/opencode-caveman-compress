@@ -59,7 +59,10 @@ def _import_target(name):
     afterwards sys.modules is returned to its prior state so nothing leaks into
     collection or contaminates the real backend tests.
     """
-    prior = {key: sys.modules.pop(key, None) for key in (*_BACKENDS, name)}
+    # server imports mcp_server for its protocol core, so mcp_server must be
+    # imported under the same stubs and restored with them; otherwise the
+    # stub-bound copy would outlive this call.
+    prior = {key: sys.modules.pop(key, None) for key in (*_BACKENDS, "mcp_server", name)}
     try:
         sys.modules["caveman_compress_mlm"] = _mlm
         sys.modules["caveman_compress_nlp"] = _nlp
@@ -307,6 +310,127 @@ class ServerBoundaryTest(unittest.TestCase):
         r = self.client.post("/compress", json={"text": "hello world"})
         self.assertEqual(r.status_code, 413)
         self.assertIn("error", r.get_json())
+
+
+class McpHttpTransportTest(unittest.TestCase):
+    """POST /mcp: the stateless HTTP framing of the shared JSON-RPC core."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server = _import_target("server")
+
+    def setUp(self):
+        _Behavior.mlm_error = None
+        _Behavior.nlp_calls = []
+        _Behavior.detected = "en"
+        self.client = self.server.app.test_client()
+
+    def _post(self, payload, request_id=1):
+        return self.client.post(
+            "/mcp", json={"jsonrpc": "2.0", "id": request_id, **payload}
+        )
+
+    def _call(self, arguments, request_id=3):
+        return self.client.post(
+            "/mcp",
+            json={
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "method": "tools/call",
+                "params": {"name": "caveman_compress", "arguments": arguments},
+            },
+        )
+
+    def test_initialize_round_trip(self):
+        r = self._post({"method": "initialize", "params": {}}, request_id=7)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["Content-Type"], "application/json")
+        body = r.get_json()
+        self.assertEqual(body["jsonrpc"], "2.0")
+        self.assertEqual(body["id"], 7)
+        self.assertEqual(body["result"]["protocolVersion"], "2024-11-05")
+        self.assertIn("tools", body["result"]["capabilities"])
+        self.assertEqual(body["result"]["serverInfo"]["name"], "caveman-compression")
+
+    def test_initialize_echoes_requested_protocol_version(self):
+        r = self._post(
+            {"method": "initialize", "params": {"protocolVersion": "2025-06-18"}}
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["result"]["protocolVersion"], "2025-06-18")
+
+    def test_initialize_ignores_non_string_protocol_version(self):
+        r = self._post({"method": "initialize", "params": {"protocolVersion": 5}})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["result"]["protocolVersion"], "2024-11-05")
+
+    def test_tools_list(self):
+        r = self._post({"method": "tools/list"})
+        self.assertEqual(r.status_code, 200)
+        body = r.get_json()
+        self.assertEqual(body["id"], 1)
+        names = [tool["name"] for tool in body["result"]["tools"]]
+        self.assertIn("caveman_compress", names)
+
+    def test_tools_call_uses_stubbed_backend(self):
+        r = self._call({"text": "hello world"})
+        self.assertEqual(r.status_code, 200)
+        body = r.get_json()
+        self.assertNotIn("error", body)
+        self.assertEqual(body["result"]["content"][0]["text"], _Behavior.mlm_result)
+        self.assertEqual(body["result"]["metadata"]["model"], "caveman-mlm-en")
+
+    def test_notification_is_accepted_without_a_body(self):
+        r = self.client.post(
+            "/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}
+        )
+        self.assertEqual(r.status_code, 202)
+        self.assertEqual(r.data, b"")
+
+    def test_malformed_body_is_400_parse_error(self):
+        r = self.client.post("/mcp", data=b"{not json", content_type="application/json")
+        self.assertEqual(r.status_code, 400)
+        body = r.get_json()
+        self.assertEqual(body["error"]["code"], -32700)
+        self.assertIsNone(body["id"])
+
+    def test_non_object_body_is_32600(self):
+        r = self.client.post("/mcp", json=[1, 2, 3])
+        self.assertEqual(r.status_code, 200)
+        body = r.get_json()
+        self.assertEqual(body["error"]["code"], -32600)
+        self.assertIsNone(body["id"])
+
+    def test_wrong_jsonrpc_version_is_32600(self):
+        r = self.client.post("/mcp", json={"jsonrpc": "1.0", "id": 4, "method": "tools/list"})
+        self.assertEqual(r.status_code, 200)
+        body = r.get_json()
+        self.assertEqual(body["error"]["code"], -32600)
+        self.assertEqual(body["id"], 4)
+
+    def test_get_is_405_with_allow_post(self):
+        r = self.client.get("/mcp")
+        self.assertEqual(r.status_code, 405)
+        self.assertEqual(r.headers["Allow"], "POST")
+
+    def test_delete_is_405_with_allow_post(self):
+        r = self.client.delete("/mcp")
+        self.assertEqual(r.status_code, 405)
+        self.assertEqual(r.headers["Allow"], "POST")
+
+    def test_tools_call_over_max_input_length_is_invalid_params(self):
+        r = self._call({"text": "a" * (self.server.MAX_INPUT_LENGTH + 1)})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["error"]["code"], -32602)
+
+    def test_no_stub_leaks_into_sys_modules(self):
+        for name in (*_BACKENDS, "mcp_server"):
+            mod = sys.modules.get(name)
+            self.assertFalse(
+                mod is not None and getattr(mod, "__file__", None) is None,
+                f"{name} leaked a stub into sys.modules",
+            )
+        self.assertNotIn("server", sys.modules)
 
 
 if __name__ == "__main__":

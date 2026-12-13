@@ -39,3 +39,39 @@ jobs:
           context: .
           push: false
           tags: caveman-compression:ci
+
+  # Publishes the image to ghcr.io so the Unraid template has something real to
+  # pull. Gated on `test` so nothing ships from a commit that fails the protocol
+  # or HTTP suites, and on the repository name so a fork publishes nothing.
+  publish:
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name == 'push' && github.repository == 'BaconDroid/opencode-caveman-compress'
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/caveman-compression
+          tags: |
+            type=raw,value=latest
+            type=sha,format=long
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

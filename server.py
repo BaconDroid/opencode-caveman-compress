@@ -7,6 +7,7 @@ default), returns the input unchanged for all others.
 """
 
 from flask import Flask, request, jsonify
+import json
 import sys
 import os
 
@@ -16,6 +17,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from caveman_compress_mlm import compress_text, detect_language, SUPPORTED_LANGUAGES, InputTooLongError
 from caveman_compress_nlp import compress_text as compress_text_nlp
 from input_limits import MAX_INPUT_LENGTH
+# The MCP protocol core lives in mcp_server.py and never imports this module, so
+# the HTTP transport reuses that dispatch instead of duplicating it.
+from mcp_server import error_response, handle_message
 
 app = Flask(__name__)
 
@@ -48,6 +52,36 @@ try:
     print("MLM models loaded (en, fr).", file=sys.stderr)
 except Exception as e:
     print(f"Warning: MLM models failed to load: {e}", file=sys.stderr)
+
+@app.route('/mcp', methods=['POST'])
+def mcp():
+    # Stateless MCP over JSON-RPC: no session and no server-initiated stream.
+    # The status code carries the framing outcome, which is the one place the
+    # HTTP transport differs from stdio: an unparseable body has no stream to
+    # resynchronize, so it is an HTTP 400, while protocol-level failures stay
+    # HTTP 200 with a JSON-RPC error envelope.
+    raw = request.get_data(cache=False)
+    try:
+        message = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return jsonify(error_response(-32700, "Parse error", None)), 400
+
+    envelope = handle_message(message)
+    if envelope is None:
+        return "", 202
+
+    return jsonify(envelope), 200
+
+
+@app.route('/mcp', methods=['GET', 'DELETE'])
+def mcp_no_stream():
+    # A stateless server opens no server-push stream, so the streaming verbs
+    # have no meaning; advertise the one method that does.
+    response = jsonify({'error': 'Method Not Allowed: use POST /mcp'})
+    response.status_code = 405
+    response.headers['Allow'] = 'POST'
+    return response
+
 
 @app.route('/health', methods=['GET'])
 def health():

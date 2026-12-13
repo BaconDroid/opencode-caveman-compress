@@ -52,8 +52,15 @@ def handle_request(request):
     params = request.get("params", {})
 
     if method == "initialize":
+        # Our surface is initialize / tools/list / tools/call plus an explicit
+        # `capabilities: {tools: {}}`, and none of that changed shape across the
+        # protocol revisions in use, so the advertised version only has to match
+        # what the client asked for. Echoing the requested revision is what lets
+        # a client negotiating with `protocol: auto` (OpenCode does) accept the
+        # handshake instead of rejecting an older server version.
+        requested_version = params.get("protocolVersion") if isinstance(params, dict) else None
         return {
-            "protocolVersion": MCP_VERSION,
+            "protocolVersion": requested_version if isinstance(requested_version, str) else MCP_VERSION,
             "capabilities": {
                 "tools": {}
             },
@@ -262,6 +269,40 @@ def call_caveman_stats(arguments):
         return {"error": {"code": -32000, "message": "Internal error"}}
 
 
+def handle_message(request):
+    """Map a decoded JSON-RPC request object to its response envelope.
+
+    Returns the full envelope dict, or None when the message needs no reply
+    (notifications, including `notifications/initialized`). This is the shared
+    protocol core for both transports: the stdio loop frames it per line and
+    the Flask route frames it per HTTP request.
+    """
+    if not isinstance(request, dict):
+        return error_response(-32600, "Invalid Request", None)
+
+    # A request without an "id" member is a notification: never respond.
+    if "id" not in request:
+        return None
+
+    request_id = request.get("id")
+
+    if not isinstance(request.get("method"), str):
+        return error_response(-32600, "Invalid Request", request_id)
+
+    try:
+        result = handle_request(request)
+    except Exception as e:
+        print(f"Error handling request: {e}", file=sys.stderr)
+        return error_response(-32603, "Internal error", request_id)
+
+    if result is None:
+        return None
+
+    if "error" in result:
+        return {"jsonrpc": "2.0", "id": request_id, "error": result["error"]}
+    return {"jsonrpc": "2.0", "id": request_id, "result": result}
+
+
 def process_line(line):
     """
     Process one line of JSON-RPC input.
@@ -289,39 +330,9 @@ def process_line(line):
     except json.JSONDecodeError:
         return json.dumps(error_response(-32700, "Parse error", None))
 
-    if not isinstance(request, dict):
-        return json.dumps(error_response(-32600, "Invalid Request", None))
-
-    # A request without an "id" member is a notification: never respond.
-    if "id" not in request:
+    response = handle_message(request)
+    if response is None:
         return None
-
-    request_id = request.get("id")
-
-    if not isinstance(request.get("method"), str):
-        return json.dumps(error_response(-32600, "Invalid Request", request_id))
-
-    try:
-        result = handle_request(request)
-    except Exception as e:
-        print(f"Error handling request: {e}", file=sys.stderr)
-        return json.dumps(error_response(-32603, "Internal error", request_id))
-
-    if result is None:
-        return None
-
-    if "error" in result:
-        response = {
-            "jsonrpc": "2.0",
-            "id": request_id,
-            "error": result["error"],
-        }
-    else:
-        response = {
-            "jsonrpc": "2.0",
-            "id": request_id,
-            "result": result,
-        }
     return json.dumps(response)
 
 

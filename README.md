@@ -172,7 +172,24 @@ models.
 
 ## MCP Server
 
-The MCP server provides the same functionality via the Model Context Protocol:
+The MCP server exposes the same compression tools over the Model Context
+Protocol, with two transports sharing one protocol core (`mcp_server.py`).
+
+### Tools
+
+| Tool | Description |
+|------|-------------|
+| `caveman_compress` | Compress text (`text` required; `language`, `preset`, `mode`, `method` optional) |
+| `caveman_stats` | Report detected language and estimated token count |
+
+### Transports
+
+**stdio** - spawn the server locally; it reads line-framed JSON-RPC from stdin
+and writes responses to stdout, with diagnostics on stderr:
+
+```bash
+python mcp_server.py
+```
 
 ```json
 {
@@ -189,6 +206,65 @@ The MCP server provides the same functionality via the Model Context Protocol:
   }
 }
 ```
+
+**HTTP** - `POST /mcp` on the same port as the REST API (see the container's
+`PORT`, `3000` by default; the Unraid template maps host port `3001`). It is
+stateless: no session, no server-push stream, no authentication. Each request is
+one JSON-RPC message, and the HTTP status carries the framing outcome:
+
+| Request | Response |
+|---------|----------|
+| JSON-RPC request object | `200`, `Content-Type: application/json`, JSON-RPC envelope |
+| Notification (object without `id`) | `202`, empty body |
+| Body that is not valid JSON | `400`, JSON-RPC error `-32700`, `id` null |
+| Valid JSON that is not a JSON-RPC request | `200`, JSON-RPC error `-32600` |
+| `GET` or `DELETE` | `405` with `Allow: POST` |
+
+No `Accept` or `Authorization` header is required, so plain `curl` works:
+
+```bash
+curl -sS -X POST http://localhost:3000/mcp \
+  -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}'
+```
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "protocolVersion": "2025-06-18",
+    "capabilities": { "tools": {} },
+    "serverInfo": { "name": "caveman-compression", "version": "1.0.0" }
+  }
+}
+```
+
+The `initialize` handler echoes the requested `protocolVersion` when the client
+sends one as a string, and answers `2024-11-05` otherwise. The advertised
+surface (initialize, tools/list, tools/call) is stable across protocol
+revisions, so echoing the client's version lets clients that negotiate
+automatically - OpenCode's `"protocol": "auto"`, for example - complete the
+handshake.
+
+Registering the HTTP transport in OpenCode:
+
+```json
+{
+  "mcp": {
+    "caveman": {
+      "type": "remote",
+      "url": "http://<UNRAID-IP>:3001/mcp",
+      "enabled": true
+    }
+  }
+}
+```
+
+`MAX_INPUT_LENGTH` (environment variable, default `4096`) caps `text` on both
+transports: the MCP layer answers with an `invalid_params` error (`-32602`)
+before any inference runs. Over HTTP, a body larger than the 64 KiB
+transport limit is rejected earlier with `413`.
 
 ## Language Detection
 
@@ -267,6 +343,9 @@ variables. The only runtime environment variable is `PORT`.
 |----------|--------|-------------|
 | `/health` | GET | Health check |
 | `/compress` | POST | Compress text |
+| `/mcp` | POST | MCP over JSON-RPC (stateless; see [MCP Server](#mcp-server)) |
+
+`GET`/`DELETE /mcp` answer `405` with `Allow: POST`.
 
 ## License
 
