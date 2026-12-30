@@ -120,8 +120,8 @@ def compress():
     if not isinstance(method, str) or method not in METHODS:
         return jsonify({'error': f"'method' must be one of {list(METHODS)}"}), 400
 
-    if method == 'nlp' and (preset != 'lite' or mode != 'sentence'):
-        return jsonify({'error': "'method' 'nlp' only supports preset='lite' and mode='sentence'"}), 400
+    if method == 'nlp' and preset != 'lite':
+        return jsonify({'error': "'method' 'nlp' only supports preset='lite'"}), 400
 
     try:
         # Auto-detect language if not specified. A detector that cannot
@@ -147,7 +147,7 @@ def compress():
 
             if method == 'nlp':
                 # Force NLP mode
-                compressed = compress_text_nlp(text, lang=language)
+                compressed = compress_text_nlp(text, lang=language, mode=mode)
                 model = f"caveman-nlp-{language}"
             else:
                 # method="mlm" (default): try MLM, fallback to NLP
@@ -157,13 +157,13 @@ def compress():
                 except OSError as e:
                     # MLM model unavailable for this language: expected fallback.
                     print(f"Warning: MLM unavailable for {language}, falling back to NLP: {e}", file=sys.stderr)
-                    compressed = compress_text_nlp(text, lang=language)
+                    compressed = compress_text_nlp(text, lang=language, mode=mode)
                     model = f"caveman-nlp-{language}"
                     fallback = True
-                    # NLP fallback is always lite/sentence; report the actual
-                    # effective preset/mode rather than the requested MLM values.
+                    # NLP fallback is always lite but honours the requested
+                    # mode; report the effective preset rather than the
+                    # requested MLM value.
                     preset = 'lite'
-                    mode = 'sentence'
                 except InputTooLongError as e:
                     return jsonify({'error': str(e)}), 413
 

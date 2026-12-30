@@ -23,6 +23,7 @@ class _Behavior:
     mlm_result = "mlm-compressed"
     nlp_result = "nlp-compressed"
     nlp_calls = []
+    nlp_modes = []
     detected = "en"
 
 
@@ -32,8 +33,9 @@ def _fake_mlm_compress(text, language=None, preset="lite", mode="sentence"):
     return _Behavior.mlm_result
 
 
-def _fake_nlp_compress(text, lang="en"):
+def _fake_nlp_compress(text, lang="en", mode="sentence"):
     _Behavior.nlp_calls.append(lang)
+    _Behavior.nlp_modes.append(mode)
     return _Behavior.nlp_result
 
 
@@ -83,6 +85,7 @@ class ServerBoundaryTest(unittest.TestCase):
     def setUp(self):
         _Behavior.mlm_error = None
         _Behavior.nlp_calls = []
+        _Behavior.nlp_modes = []
         _Behavior.detected = "en"
         self.client = self.server.app.test_client()
 
@@ -182,6 +185,19 @@ class ServerBoundaryTest(unittest.TestCase):
         self.assertEqual(body["model"], "caveman-nlp-en")
         self.assertFalse(body["fallback"])
 
+    def test_nlp_method_accepts_text_mode(self):
+        r = self.client.post("/compress", json={"text": "hello world", "method": "nlp", "mode": "text"})
+        self.assertEqual(r.status_code, 200)
+        body = r.get_json()
+        self.assertEqual(body["model"], "caveman-nlp-en")
+        self.assertEqual(body["preset"], "lite")
+        self.assertEqual(body["mode"], "text")
+        self.assertEqual(_Behavior.nlp_modes, ["text"])
+
+    def test_nlp_method_rejects_non_lite_preset(self):
+        r = self.client.post("/compress", json={"text": "hello world", "method": "nlp", "preset": "full"})
+        self.assertEqual(r.status_code, 400)
+
     def test_mlm_fallback_on_oserror(self):
         _Behavior.mlm_error = OSError("model unavailable")
         r = self.client.post("/compress", json={"text": "hello world"})
@@ -191,9 +207,8 @@ class ServerBoundaryTest(unittest.TestCase):
         self.assertTrue(body["fallback"])
 
     def test_mlm_fallback_reports_effective_preset_mode(self):
-        # When MLM falls back to NLP, the response must report the actual
-        # effective preset='lite' and mode='sentence', not the requested
-        # (unfulfilled) MLM values.
+        # When MLM falls back to NLP, the response must report the effective
+        # preset='lite' (NLP has no preset) and honour the requested mode.
         _Behavior.mlm_error = OSError("model unavailable")
         r = self.client.post("/compress", json={"text": "hello world", "preset": "ultra", "mode": "text"})
         self.assertEqual(r.status_code, 200)
@@ -201,7 +216,7 @@ class ServerBoundaryTest(unittest.TestCase):
         self.assertEqual(body["model"], "caveman-nlp-en")
         self.assertTrue(body["fallback"])
         self.assertEqual(body["preset"], "lite")
-        self.assertEqual(body["mode"], "sentence")
+        self.assertEqual(body["mode"], "text")
 
     def test_custom_active_language_forced_nlp_uses_manifest_language(self):
         _Behavior.detected = "sv"
@@ -322,6 +337,7 @@ class McpHttpTransportTest(unittest.TestCase):
     def setUp(self):
         _Behavior.mlm_error = None
         _Behavior.nlp_calls = []
+        _Behavior.nlp_modes = []
         _Behavior.detected = "en"
         self.client = self.server.app.test_client()
 

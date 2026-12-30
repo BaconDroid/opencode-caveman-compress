@@ -23,6 +23,7 @@ class _Behavior:
     mlm_result = "mlm-compressed"
     nlp_result = "nlp-compressed"
     nlp_calls = []
+    nlp_modes = []
     detected = "en"
 
 
@@ -32,8 +33,9 @@ def _fake_mlm_compress(text, language=None, preset="lite", mode="sentence"):
     return _Behavior.mlm_result
 
 
-def _fake_nlp_compress(text, lang="en"):
+def _fake_nlp_compress(text, lang="en", mode="sentence"):
     _Behavior.nlp_calls.append(lang)
+    _Behavior.nlp_modes.append(mode)
     return _Behavior.nlp_result
 
 
@@ -80,6 +82,7 @@ class McpProtocolTest(unittest.TestCase):
     def setUp(self):
         _Behavior.mlm_error = None
         _Behavior.nlp_calls = []
+        _Behavior.nlp_modes = []
         _Behavior.detected = "en"
 
     def _call(self, arguments, tool="caveman_compress", request_id=3):
@@ -220,6 +223,19 @@ class McpProtocolTest(unittest.TestCase):
         msg = json.loads(self.mcp_server.process_line(json.dumps(req)))
         self.assertEqual(msg["error"]["code"], -32601)
 
+    def test_tools_call_nlp_accepts_text_mode(self):
+        msg = self._call({"text": "hello world", "method": "nlp", "mode": "text"})
+        self.assertNotIn("error", msg)
+        meta = msg["result"]["metadata"]
+        self.assertEqual(meta["model"], "caveman-nlp-en")
+        self.assertEqual(meta["preset"], "lite")
+        self.assertEqual(meta["mode"], "text")
+        self.assertEqual(_Behavior.nlp_modes, ["text"])
+
+    def test_tools_call_nlp_rejects_non_lite_preset(self):
+        msg = self._call({"text": "hi", "method": "nlp", "preset": "full"})
+        self.assertEqual(msg["error"]["code"], -32602)
+
     # --- MLM -> NLP fallback ---
 
     def test_mlm_fallback_on_oserror(self):
@@ -230,9 +246,8 @@ class McpProtocolTest(unittest.TestCase):
         self.assertTrue(msg["result"]["metadata"]["fallback"])
 
     def test_mlm_fallback_reports_effective_preset_mode(self):
-        # When MLM falls back to NLP, the metadata must report the actual
-        # effective preset='lite' and mode='sentence', not the requested
-        # (unfulfilled) MLM values.
+        # When MLM falls back to NLP, the metadata must report the effective
+        # preset='lite' (NLP has no preset) and honour the requested mode.
         _Behavior.mlm_error = OSError("model unavailable")
         msg = self._call({"text": "hello world", "preset": "ultra", "mode": "text"})
         self.assertNotIn("error", msg)
@@ -240,7 +255,7 @@ class McpProtocolTest(unittest.TestCase):
         self.assertEqual(meta["model"], "caveman-nlp-en")
         self.assertTrue(meta["fallback"])
         self.assertEqual(meta["preset"], "lite")
-        self.assertEqual(meta["mode"], "sentence")
+        self.assertEqual(meta["mode"], "text")
 
     def test_custom_active_language_forced_nlp_uses_manifest_language(self):
         _Behavior.detected = "sv"

@@ -81,8 +81,8 @@ Presets are dynamically calibrated from NLP compression ratio. The NLP compresso
 
 | Mode | NLP Context | MLM Context | Performance | Use Case |
 |------|-------------|-------------|-------------|----------|
-| `sentence` | Per sentence | Word in sentence | Fast | Default, preserves structure |
-| `text` | Full text | Word in text | Slower | Long texts, global context |
+| `sentence` | Per sentence (sentence periods kept) | Word in sentence | Fast | Default, preserves structure |
+| `text` | Whole document as one token stream (sentence periods dropped) | Word in text | Slower | Long texts, global context |
 
 **Default:** `sentence`
 
@@ -107,7 +107,9 @@ raising it in one place is enough.
 
 - `mlm` (default): Uses MLM for active languages (the ones listed in
   `LANGUAGES`). Inactive languages are returned unchanged.
-- `nlp`: Force NLP mode (spaCy-based, no MLM) for an active language.
+- `nlp`: Force NLP mode (spaCy-based, no MLM) for an active language. Supports
+  both `mode: "sentence"` and `mode: "text"`, and only `preset: "lite"` (NLP has
+  no preset levels).
 
 ## Examples
 

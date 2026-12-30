@@ -67,59 +67,67 @@ def count_tokens(text):
     """Estimate token count: characters / 4"""
     return len(text.strip()) // 4
 
-def compress_text(text, lang='en'):
-    """Apply NLP-based compression using spaCy"""
+def _keep_token(token):
+    """Return True when a spaCy token survives NLP compression."""
+    # Skip punctuation (except important ones like numbers with decimals)
+    if token.is_punct and token.text not in ['-', '/', ':', '%', '$', '€', '£']:
+        return False
+
+    # Skip stop words (articles, conjunctions, etc.)
+    if token.is_stop:
+        return False
+
+    # Skip auxiliary verbs (is, are, was, were, have, has, etc.)
+    if token.pos_ == 'AUX':
+        return False
+
+    # Skip determiners (the, a, an, this, that, etc.)
+    if token.pos_ == 'DET':
+        return False
+
+    # Skip some adverbs (very, really, quite, etc.) but keep important ones
+    if token.pos_ == 'ADV' and token.text.lower() in {
+        'very', 'really', 'quite', 'extremely', 'incredibly', 'absolutely',
+        'totally', 'completely', 'utterly', 'highly', 'particularly',
+        'especially', 'truly', 'actually', 'basically', 'essentially'
+    }:
+        return False
+
+    # Skip coordinating conjunctions in some cases (and, but, or)
+    if token.pos_ == 'CCONJ' and token.text.lower() in {'and', 'or'}:
+        return False
+
+    # Keep everything else: nouns, verbs, adjectives, numbers, proper nouns, etc.
+    return True
+
+
+def compress_text(text, lang='en', mode='sentence'):
+    """Apply NLP-based compression using spaCy.
+
+    mode='sentence' (default) compresses each sentence and keeps the sentence
+    boundaries; mode='text' treats the whole document as a single token stream,
+    applying the same filters but dropping the sentence periods.
+    """
     nlp = get_nlp_model(lang)
     doc = nlp(text)
 
-    compressed_sentences = []
-
-    for sent in doc.sents:
-        kept_tokens = []
-
-        for token in sent:
-            # Skip punctuation (except important ones like numbers with decimals)
-            if token.is_punct and token.text not in ['-', '/', ':', '%', '$', '€', '£']:
-                continue
-
-            # Skip stop words (articles, conjunctions, etc.)
-            if token.is_stop:
-                continue
-
-            # Skip auxiliary verbs (is, are, was, were, have, has, etc.)
-            if token.pos_ == 'AUX':
-                continue
-
-            # Skip determiners (the, a, an, this, that, etc.)
-            if token.pos_ == 'DET':
-                continue
-
-            # Skip some adverbs (very, really, quite, etc.) but keep important ones
-            if token.pos_ == 'ADV' and token.text.lower() in {
-                'very', 'really', 'quite', 'extremely', 'incredibly', 'absolutely',
-                'totally', 'completely', 'utterly', 'highly', 'particularly',
-                'especially', 'truly', 'actually', 'basically', 'essentially'
-            }:
-                continue
-
-            # Skip coordinating conjunctions in some cases (and, but, or)
-            if token.pos_ == 'CCONJ' and token.text.lower() in {'and', 'or'}:
-                continue
-
-            # Keep everything else: nouns, verbs, adjectives, numbers, proper nouns, etc.
-            kept_tokens.append(token.text)
-
-        # Join kept tokens
-        if kept_tokens:
-            compressed_sentences.append(' '.join(kept_tokens) + '.')
-
-    result = ' '.join(compressed_sentences)
+    if mode == 'text':
+        kept_tokens = [token.text for token in doc if _keep_token(token)]
+        result = ' '.join(kept_tokens)
+    else:
+        compressed_sentences = []
+        for sent in doc.sents:
+            kept_tokens = [token.text for token in sent if _keep_token(token)]
+            if kept_tokens:
+                compressed_sentences.append(' '.join(kept_tokens) + '.')
+        result = ' '.join(compressed_sentences)
 
     # Capitalize first letter
     if result:
         result = result[0].upper() + result[1:]
 
     return result
+
 
 def decompress_text(text):
     """Simple decompression - just capitalize properly and clean up"""

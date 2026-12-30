@@ -182,8 +182,8 @@ def call_caveman_compress(arguments):
     if not isinstance(method, str) or method not in METHODS:
         return _invalid_params(f"Invalid params: 'method' must be one of {list(METHODS)}")
 
-    if method == "nlp" and (preset != "lite" or mode != "sentence"):
-        return _invalid_params("Invalid params: 'method' 'nlp' only supports preset='lite' and mode='sentence'")
+    if method == "nlp" and preset != "lite":
+        return _invalid_params("Invalid params: 'method' 'nlp' only supports preset='lite'")
 
     try:
         lang = language or detect_language(text) or "unknown"
@@ -204,7 +204,7 @@ def call_caveman_compress(arguments):
                 return _invalid_params("Invalid params: 'mode' 'text' is not supported for Chinese (zh); use mode='sentence'")
 
             if method == "nlp":
-                compressed = compress_text_nlp(text, lang=lang)
+                compressed = compress_text_nlp(text, lang=lang, mode=mode)
                 model = f"caveman-nlp-{lang}"
             else:
                 # method="mlm" (default): try MLM, fallback to NLP
@@ -214,13 +214,13 @@ def call_caveman_compress(arguments):
                 except OSError as e:
                     # MLM model unavailable for this language: expected fallback.
                     print(f"Warning: MLM unavailable for {lang}, falling back to NLP: {e}", file=sys.stderr)
-                    compressed = compress_text_nlp(text, lang=lang)
+                    compressed = compress_text_nlp(text, lang=lang, mode=mode)
                     model = f"caveman-nlp-{lang}"
                     fallback = True
-                    # NLP fallback is always lite/sentence; report the actual
-                    # effective preset/mode rather than the requested MLM values.
+                    # NLP fallback is always lite but honours the requested
+                    # mode; report the effective preset rather than the
+                    # requested MLM value.
                     preset = "lite"
-                    mode = "sentence"
                 except InputTooLongError:
                     return _invalid_params("Invalid params: 'text' exceeds the MLM sequence length")
 
