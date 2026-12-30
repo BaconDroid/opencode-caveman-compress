@@ -247,11 +247,11 @@ class TestCompressionApiCompatibility(unittest.TestCase):
         )
         self.assertEqual(
             [parameter.kind for parameter in parameters[4:]],
-            [inspect.Parameter.KEYWORD_ONLY] * 5,
+            [inspect.Parameter.KEYWORD_ONLY] * 6,
         )
         self.assertEqual(
             [parameter.name for parameter in parameters[4:]],
-            ["language", "drop_ratio", "preset", "mode", "calibrate_from_nlp"],
+            ["language", "drop_ratio", "preset", "mode", "calibrate_from_nlp", "protect_negations"],
         )
 
     def test_numeric_second_positional_argument_is_not_language(self):
@@ -513,3 +513,52 @@ class TestInactiveLanguagePassthrough(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAS_EN_MODEL, "en_core_web_sm not installed")
+class TestNegationProtection(unittest.TestCase):
+    def _doc(self, text):
+        return spacy.load("en_core_web_sm")(text)
+
+    def test_nlp_keeps_negations(self):
+        import caveman_compress_nlp as nlp
+        out = nlp.compress_text("You should never delete the production database without a backup.")
+        self.assertIn("never", out.lower())
+        self.assertIn("without", out.lower())
+
+    def test_nlp_can_disable_negation_protection(self):
+        import caveman_compress_nlp as nlp
+        out = nlp.compress_text(
+            "You should never delete the production database without a backup.",
+            protect_negations=False,
+        )
+        self.assertNotIn("never", out.lower())
+
+    def test_mlm_sentence_keeps_negations(self):
+        text = "You should never delete the production database. Do not push the button."
+        doc = self._doc(text)
+        original = mlm.get_mlm_probability
+        mlm.get_mlm_probability = lambda lang, sentence, word_idx: 0.9
+        try:
+            out = mlm._compress_sentence_mode(
+                text, doc, "en", preset="lite", drop_ratio=0.5, calibrate_from_nlp=False,
+                no_adjacent_removal=False, protect_ner=True,
+            )
+        finally:
+            mlm.get_mlm_probability = original
+        self.assertIn("never", out.lower())
+        self.assertIn("not", out.lower())
+
+    def test_mlm_text_keeps_negations(self):
+        text = "You should never delete the production database. Do not push the button."
+        doc = self._doc(text)
+        original = mlm.get_mlm_probability
+        mlm.get_mlm_probability = lambda lang, sentence, word_idx: 0.9
+        try:
+            out = mlm._compress_text_mode(
+                text, doc, "en", drop_ratio=0.5, no_adjacent_removal=False, protect_ner=True,
+            )
+        finally:
+            mlm.get_mlm_probability = original
+        self.assertIn("never", out.lower())
+        self.assertIn("not", out.lower())

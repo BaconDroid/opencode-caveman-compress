@@ -111,6 +111,15 @@ raising it in one place is enough.
   both `mode: "sentence"` and `mode: "text"`, and only `preset: "lite"` (NLP has
   no preset levels).
 
+### Negations
+
+Negation words (English `not`, `no`, `never`, `none`, `nobody`, `nothing`,
+`nowhere`, `neither`, `nor`, `without`, the `-n't` contractions; French `ne`,
+`pas`, `jamais`, `sans`, `aucun`, `aucune`, `personne`, `ni`, `rien`, `non`)
+are never removed by either method, because dropping them would invert the
+meaning of the sentence. `protect_negations=True` is the default for both the
+NLP and MLM compressors.
+
 ## Examples
 
 ### French

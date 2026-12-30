@@ -67,8 +67,24 @@ def count_tokens(text):
     """Estimate token count: characters / 4"""
     return len(text.strip()) // 4
 
-def _keep_token(token):
+# Negation tokens (English): removing these inverts sentence meaning, so they
+# are preserved regardless of stop-word status. For other languages, French
+# negations are listed explicitly because spaCy's stop lists do not cover them.
+NEGATION_TOKENS = {
+    'no', 'not', 'never', 'none', 'nobody', 'nothing', 'nowhere', 'neither', 'nor',
+    "n't", "don't", "doesn't", "didn't", "won't", "wouldn't", "shouldn't",
+    "couldn't", "can't", "cannot", "isn't", "aren't", "wasn't", "weren't",
+    "hasn't", "haven't", "hadn't", "mustn't", "shan't", "ain't",
+    'without',
+    'ne', 'pas', 'jamais', 'sans', 'aucun', 'aucune', 'personne', 'ni', 'rien', 'non',
+}
+
+
+def _keep_token(token, protect_negations=True):
     """Return True when a spaCy token survives NLP compression."""
+    if protect_negations and token.text.lower() in NEGATION_TOKENS:
+        return True
+
     # Skip punctuation (except important ones like numbers with decimals)
     if token.is_punct and token.text not in ['-', '/', ':', '%', '$', '€', '£']:
         return False
@@ -101,23 +117,24 @@ def _keep_token(token):
     return True
 
 
-def compress_text(text, lang='en', mode='sentence'):
+def compress_text(text, lang='en', mode='sentence', protect_negations=True):
     """Apply NLP-based compression using spaCy.
 
     mode='sentence' (default) compresses each sentence and keeps the sentence
     boundaries; mode='text' treats the whole document as a single token stream,
-    applying the same filters but dropping the sentence periods.
+    applying the same filters but dropping the sentence periods. With
+    protect_negations (default on), negation words are never removed.
     """
     nlp = get_nlp_model(lang)
     doc = nlp(text)
 
     if mode == 'text':
-        kept_tokens = [token.text for token in doc if _keep_token(token)]
+        kept_tokens = [token.text for token in doc if _keep_token(token, protect_negations)]
         result = ' '.join(kept_tokens)
     else:
         compressed_sentences = []
         for sent in doc.sents:
-            kept_tokens = [token.text for token in sent if _keep_token(token)]
+            kept_tokens = [token.text for token in sent if _keep_token(token, protect_negations)]
             if kept_tokens:
                 compressed_sentences.append(' '.join(kept_tokens) + '.')
         result = ' '.join(compressed_sentences)

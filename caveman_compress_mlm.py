@@ -235,7 +235,19 @@ def get_mlm_probability(lang_code, sentence, word_idx):
 
     return prob
 
-def compress_text(text, prob_threshold=1e-5, no_adjacent_removal=False, protect_ner=True, *, language=None, drop_ratio=None, preset="lite", mode="sentence", calibrate_from_nlp=True):
+# Negation tokens: removing these inverts sentence meaning, so they are
+# preserved regardless of MLM probability (matching is case-insensitive).
+NEGATION_TOKENS = {
+    'no', 'not', 'never', 'none', 'nobody', 'nothing', 'nowhere', 'neither', 'nor',
+    "n't", "don't", "doesn't", "didn't", "won't", "wouldn't", "shouldn't",
+    "couldn't", "can't", "cannot", "isn't", "aren't", "wasn't", "weren't",
+    "hasn't", "haven't", "hadn't", "mustn't", "shan't", "ain't",
+    'without',
+    'ne', 'pas', 'jamais', 'sans', 'aucun', 'aucune', 'personne', 'ni', 'rien', 'non',
+}
+
+
+def compress_text(text, prob_threshold=1e-5, no_adjacent_removal=False, protect_ner=True, *, language=None, drop_ratio=None, preset="lite", mode="sentence", calibrate_from_nlp=True, protect_negations=True):
     """
     Apply MLM-based compression by removing words whose predictability exceeds threshold.
 
@@ -255,6 +267,8 @@ def compress_text(text, prob_threshold=1e-5, no_adjacent_removal=False, protect_
         calibrate_from_nlp: If True, calibrate drop_ratio from NLP compression
         no_adjacent_removal: If True, don't remove adjacent words
         protect_ner: If True, don't remove named entities
+        protect_negations: If True, never remove negation words (not, never,
+            don't, pas, ...)
 
     Raises:
         ValueError: If text exceeds MAX_INPUT_LENGTH, or text mode is requested
@@ -340,13 +354,14 @@ def compress_text(text, prob_threshold=1e-5, no_adjacent_removal=False, protect_
         # Text mode: NLP on full text, MLM on full text context
         return _compress_text_mode(
             text, doc, language, drop_ratio, no_adjacent_removal, protect_ner,
-            prob_threshold=prob_threshold,
+            prob_threshold=prob_threshold, protect_negations=protect_negations,
         )
     else:
         # Sentence mode: NLP per sentence, MLM per sentence context (default)
         return _compress_sentence_mode(
             text, doc, language, preset, drop_ratio, calibrate_from_nlp,
             no_adjacent_removal, protect_ner, prob_threshold=prob_threshold,
+            protect_negations=protect_negations,
         )
 
 def _word_char_offsets(text, words):
@@ -372,7 +387,7 @@ def _ner_covered_words(word_offsets, ner_ranges):
     return protected
 
 
-def _compress_text_mode(text, doc, language, drop_ratio, no_adjacent_removal, protect_ner, prob_threshold=1e-5):
+def _compress_text_mode(text, doc, language, drop_ratio, no_adjacent_removal, protect_ner, prob_threshold=1e-5, protect_negations=True):
     """Text mode: compress using full text context"""
     words = text.split()
     if len(words) < 3:
@@ -391,6 +406,8 @@ def _compress_text_mode(text, doc, language, drop_ratio, no_adjacent_removal, pr
         if len(word) <= 2 or not word.isalpha():
             word_probs.append((i, 0.0))
         elif i in ner_protected:
+            word_probs.append((i, 0.0))
+        elif protect_negations and word.lower() in NEGATION_TOKENS:
             word_probs.append((i, 0.0))
         else:
             prob = get_mlm_probability(language, text, i)
@@ -436,7 +453,7 @@ def _compress_text_mode(text, doc, language, drop_ratio, no_adjacent_removal, pr
     compressed_words = [w for i, w in enumerate(words) if i not in to_remove]
     return " ".join(compressed_words)
 
-def _compress_sentence_mode(text, doc, language, preset, drop_ratio, calibrate_from_nlp, no_adjacent_removal, protect_ner, prob_threshold=1e-5):
+def _compress_sentence_mode(text, doc, language, preset, drop_ratio, calibrate_from_nlp, no_adjacent_removal, protect_ner, prob_threshold=1e-5, protect_negations=True):
     """Sentence mode: compress per sentence (default)"""
     import math
     from caveman_compress_nlp import compress_text as compress_text_nlp
@@ -498,6 +515,8 @@ def _compress_sentence_mode(text, doc, language, preset, drop_ratio, calibrate_f
             if len(word) <= 2 or not word.isalpha():
                 word_probs.append((i, 0.0))
             elif i in ner_protected:
+                word_probs.append((i, 0.0))
+            elif protect_negations and word.lower() in NEGATION_TOKENS:
                 word_probs.append((i, 0.0))
             else:
                 prob = get_mlm_probability(language, sent_text, i)
